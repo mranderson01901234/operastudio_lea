@@ -1,0 +1,120 @@
+{
+  "name": "lea-desktop",
+  "version": "1.0.0",
+  "description": "LEA Desktop - Local Environment Assistant with TinyLlama",
+  "main": "dist/main/index.js",
+  "author": {
+    "name": "Opera Studio",
+    "email": "contact@operastudio.com"
+  },
+  "license": "MIT",
+  "scripts": {
+    "dev": "tsc && electron --no-sandbox dist/main/index.js",
+    "build": "tsc",
+    "package": "npm run build && electron-builder",
+    "package:win": "npm run build && electron-builder --win",
+    "package:mac": "npm run build && electron-builder --mac",
+    "package:linux": "npm run build && electron-builder --linux",
+    "package:all": "npm run build && electron-builder -mwl",
+    "clean": "rm -rf dist node_modules"
+  },
+  "dependencies": {
+    "@node-llama-cpp/linux-x64-cuda": "^3.14.0",
+    "archiver": "^7.0.0",
+    "electron": "^28.0.0",
+    "extract-zip": "^2.0.1",
+    "fast-glob": "^3.3.2",
+    "fs-extra": "^11.3.2",
+    "node-llama-cpp": "^3.0.0",
+    "ps-list": "^7.2.0",
+    "systeminformation": "^5.21.0",
+    "ws": "^8.16.0"
+  },
+  "devDependencies": {
+    "@types/archiver": "^6.0.2",
+    "@types/fs-extra": "^11.0.4",
+    "@types/node": "^20.10.0",
+    "@types/ws": "^8.5.10",
+    "electron-builder": "^24.9.1",
+    "typescript": "^5.3.3"
+  },
+  "build": {
+    "appId": "com.opera.lea.desktop",
+    "productName": "LEA Desktop",
+    "copyright": "Copyright © 2025 Opera Studio",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json",
+      "!**/node_modules/**/{README.md,*.md,LICENSE}",
+      "!**/node_modules/.bin"
+    ],
+    "extraResources": [
+      {
+        "from": "models/tinyllama-lea-q4.gguf",
+        "to": "models/tinyllama-lea-q4.gguf"
+      },
+      {
+        "from": "assets/icons/",
+        "to": "icons/"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "assets/icons/icon.icns",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icons/icon.ico"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icons/icon.png",
+      "category": "Development"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "LEA Desktop",
+      "runAfterFinish": true
+    }
+  }
+}

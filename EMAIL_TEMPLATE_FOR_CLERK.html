@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LEA Browser - Email Verification</title>
+  <!--[if mso]>
+  <noscript>
+    <xml>
+      <o:OfficeDocumentSettings>
+        <o:PixelsPerInch>96</o:PixelsPerInch>
+      </o:OfficeDocumentSettings>
+    </xml>
+  </noscript>
+  <![endif]-->
+</head>
+<body style="margin: 0; padding: 0; background-color: #000000; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;">
+  
+  <!-- Full email container -->
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color: #000000; padding: 40px 20px;">
+    <tr>
+      <td align="center">
+        
+        <!-- Main content container (max-width 600px) -->
+        <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width: 600px; background-color: #0D0D0D; border: 1px solid #2A2A2A; border-radius: 8px;">
+          
+          <!-- Header with Logo/Brand -->
+          <tr>
+            <td style="padding: 40px 40px 20px 40px; text-align: center; border-bottom: 1px solid #1A1A1A;">
+              <h1 style="margin: 0; font-size: 28px; font-weight: 300; color: #E8E8E8; letter-spacing: 2px;">
+                LEA BROWSER
+              </h1>
+              <p style="margin: 8px 0 0 0; font-size: 11px; color: #6B6B6B; letter-spacing: 1.5px; text-transform: uppercase;">
+                Local Environment Assistant
+              </p>
+            </td>
+          </tr>
+          
+          <!-- Main content -->
+          <tr>
+            <td style="padding: 40px;">
+              
+              <!-- Welcome message -->
+              <h2 style="margin: 0 0 16px 0; font-size: 20px; font-weight: 400; color: #E8E8E8; line-height: 1.4;">
+                Your verification code
+              </h2>
+              
+              <p style="margin: 0 0 24px 0; font-size: 14px; color: #6B6B6B; line-height: 1.6;">
+                Enter this code to complete your sign-in to LEA Browser:
+              </p>
+              
+              <!-- Verification Code (Large, centered) -->
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+                <tr>
+                  <td align="center" style="padding: 24px 0;">
+                    <div style="display: inline-block; background-color: #1A1A1A; border: 2px solid #2A2A2A; border-radius: 8px; padding: 20px 40px;">
+                      <span style="font-size: 36px; font-weight: 600; color: #FFFFFF; letter-spacing: 8px; font-family: 'Courier New', monospace;">
+                        {{code}}
+                      </span>
+                    </div>
+                  </td>
+                </tr>
+              </table>
+              
+              <!-- Alternative: Click button -->
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+                <tr>
+                  <td align="center" style="padding: 16px 0 32px 0;">
+                    <p style="margin: 0 0 16px 0; font-size: 13px; color: #6B6B6B;">
+                      Or click the button below:
+                    </p>
+                    <a href="{{magic_link}}" style="display: inline-block; background-color: #FFFFFF; color: #000000; text-decoration: none; padding: 14px 32px; border-radius: 8px; font-size: 14px; font-weight: 500; transition: background-color 0.2s;">
+                      Verify Email Address
+                    </a>
+                  </td>
+                </tr>
+              </table>
+              
+              <!-- Security notice -->
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color: #0A0A0A; border: 1px solid #1A1A1A; border-radius: 6px; margin-top: 24px;">
+                <tr>
+                  <td style="padding: 16px;">
+                    <p style="margin: 0 0 8px 0; font-size: 12px; color: #E8E8E8; font-weight: 500;">
+                      🔒 Security Notice
+                    </p>
+                    <p style="margin: 0; font-size: 12px; color: #6B6B6B; line-height: 1.5;">
+                      This code expires in 10 minutes. If you didn't request this code, you can safely ignore this email.
+                    </p>
+                  </td>
+                </tr>
+              </table>
+              
+            </td>
+          </tr>
+          
+          <!-- Footer -->
+          <tr>
+            <td style="padding: 32px 40px; border-top: 1px solid #1A1A1A; text-align: center;">
+              <p style="margin: 0 0 12px 0; font-size: 13px; color: #6B6B6B; line-height: 1.6;">
+                Need help? Contact us at <a href="mailto:support@lea.local" style="color: #E8E8E8; text-decoration: none;">support@lea.local</a>
+              </p>
+              <p style="margin: 0; font-size: 11px; color: #4A4A4A; line-height: 1.5;">
+                © 2025 LEA Browser. All rights reserved.
+              </p>
+            </td>
+          </tr>
+          
+        </table>
+        
+      </td>
+    </tr>
+  </table>
+  
+</body>
+</html>
+

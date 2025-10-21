@@ -1,0 +1,1732 @@
+# PROJECT: LEA (Local Environment Assistant) - Complete Blueprint
+
+## EXECUTIVE SUMMARY
+
+You are building **LEA** - a headless Electron application that provides local file/system operations to a web-based chat interface. This is NOT a coding assistant - it's a system/file operations assistant that uses a locally-trained LLM for tool routing.
+
+**Key Components:**
+1. Headless Electron app (no UI, system tray only)
+2. WebSocket server (localhost:3002)
+3. Local LLM: Llama 3.2 3B (2GB, fine-tuned on real enterprise data)
+4. 18 file/system operation tools
+5. One-click installer (auto-install, auto-connect)
+
+**Training Approach:** Real enterprise data (ShareGPT, Stack Overflow, GitHub) - NOT synthetic
+
+---
+
+## ARCHITECTURE OVERVIEW
+
+```
+┌─────────────────────────────────────────────────┐
+│  Browser (Opera Studio) - Separate Application  │
+│  • User chats in browser                        │
+│  • Sends tool requests via WebSocket            │
+└────────────────┬────────────────────────────────┘
+                 │ ws://localhost:3002
+                 │
+┌────────────────▼────────────────────────────────┐
+│  LEA Desktop (This Application)                 │
+│                                                  │
+│  ┌────────────────────────────────────────────┐ │
+│  │ Main Process                               │ │
+│  │ • Headless (no window)                     │ │
+│  │ • System tray icon only                    │ │
+│  └────────────────────────────────────────────┘ │
+│                                                  │
+│  ┌────────────────────────────────────────────┐ │
+│  │ WebSocket Server (port 3002)               │ │
+│  │ • Auth via browser token                   │ │
+│  │ • Routes to LLM or direct tools            │ │
+│  └────────────────────────────────────────────┘ │
+│                                                  │
+│  ┌────────────────────────────────────────────┐ │
+│  │ Local LLM Router                           │ │
+│  │ • Llama 3.2 3B (2GB quantized)             │ │
+│  │ • Trained on REAL enterprise data          │ │
+│  │ • Purpose: Parse intent → tool call        │ │
+│  │ • Inference via llama.cpp                  │ │
+│  └────────────────────────────────────────────┘ │
+│                                                  │
+│  ┌────────────────────────────────────────────┐ │
+│  │ Tool Registry (18 tools)                   │ │
+│  │                                            │ │
+│  │ BASIC (10):                                │ │
+│  │ • read_file, write_file                    │ │
+│  │ • list_directory, search_files             │ │
+│  │ • create_directory, delete_file            │ │
+│  │ • move_file, copy_file                     │ │
+│  │ • execute_command, get_file_info           │ │
+│  │                                            │ │
+│  │ ADVANCED (8):                              │ │
+│  │ • organize_directory                       │ │
+│  │ • find_duplicates                          │ │
+│  │ • batch_rename                             │ │
+│  │ • compress_files, extract_archive          │ │
+│  │ • clean_temp_files                         │ │
+│  │ • analyze_disk_usage                       │ │
+│  │ • smart_file_search (with indexing)        │ │
+│  └────────────────────────────────────────────┘ │
+└──────────────────────────────────────────────────┘
+```
+
+---
+
+## PROJECT STRUCTURE
+
+```
+lea-desktop/
+├── package.json
+├── tsconfig.json
+├── electron-builder.yml
+├── .env.example
+├── .gitignore
+├── README.md
+│
+├── src/
+│   ├── main/
+│   │   ├── index.ts                          # Entry point
+│   │   │
+│   │   ├── websocket-server.ts               # WebSocket server
+│   │   ├── llm-router.ts                     # Local LLM
+│   │   ├── tool-registry.ts                  # Tool management
+│   │   │
+│   │   ├── tools/
+│   │   │   ├── base-tool.ts                  # Abstract base
+│   │   │   │
+│   │   │   ├── basic/
+│   │   │   │   ├── read-file.ts
+│   │   │   │   ├── write-file.ts
+│   │   │   │   ├── list-directory.ts
+│   │   │   │   ├── search-files.ts
+│   │   │   │   ├── create-directory.ts
+│   │   │   │   ├── delete-file.ts
+│   │   │   │   ├── move-file.ts
+│   │   │   │   ├── copy-file.ts
+│   │   │   │   ├── execute-command.ts
+│   │   │   │   └── get-file-info.ts
+│   │   │   │
+│   │   │   └── advanced/
+│   │   │       ├── organize-directory.ts
+│   │   │       ├── find-duplicates.ts
+│   │   │       ├── batch-rename.ts
+│   │   │       ├── compress-files.ts
+│   │   │       ├── extract-archive.ts
+│   │   │       ├── clean-temp-files.ts
+│   │   │       ├── analyze-disk-usage.ts
+│   │   │       └── smart-file-search.ts
+│   │   │
+│   │   ├── services/
+│   │   │   ├── model-downloader.ts           # Downloads model
+│   │   │   ├── file-indexer.ts               # Background indexing
+│   │   │   ├── auth-manager.ts               # Token validation
+│   │   │   └── path-validator.ts             # Security
+│   │   │
+│   │   ├── utils/
+│   │   │   ├── logger.ts
+│   │   │   ├── system-tray.ts
+│   │   │   └── helpers.ts
+│   │   │
+│   │   └── types/
+│   │       ├── messages.ts
+│   │       ├── tools.ts
+│   │       └── index.ts
+│   │
+│   └── models/                                # Model storage (gitignored)
+│       └── llama-3.2-3b-instruct-q4.gguf     # Downloaded at runtime
+│
+├── training/
+│   ├── 1-collect-data/
+│   │   ├── collect-sharegpt.py               # Extract ShareGPT
+│   │   ├── collect-stackoverflow.py          # Extract Stack Overflow
+│   │   ├── collect-github.py                 # Extract GitHub issues
+│   │   └── README.md                         # Data sources
+│   │
+│   ├── 2-augment-data/
+│   │   ├── generate-variations.py            # Create variations
+│   │   ├── create-edge-cases.py              # Manual curation
+│   │   └── README.md
+│   │
+│   ├── 3-label-data/
+│   │   ├── label-examples.py                 # Map to tool calls
+│   │   ├── validate-labels.py                # Quality check
+│   │   └── README.md
+│   │
+│   ├── 4-fine-tune/
+│   │   ├── fine-tune.py                      # QLoRA training
+│   │   ├── evaluate.py                       # Test accuracy
+│   │   ├── config.yaml                       # Training config
+│   │   └── README.md
+│   │
+│   ├── dataset/
+│   │   ├── raw/                              # Raw collected data
+│   │   ├── processed/                        # Labeled examples
+│   │   └── final/
+│   │       └── training-data.json            # 1000 examples
+│   │
+│   └── README.md                             # Complete training guide
+│
+└── installers/
+    ├── build-windows.js
+    ├── build-mac.js
+    ├── build-linux.js
+    └── README.md
+```
+
+---
+
+## DEPENDENCIES
+
+### package.json
+
+```json
+{
+  "name": "lea",
+  "version": "1.0.0",
+  "description": "Local Environment Assistant",
+  "main": "dist/main/index.js",
+  "scripts": {
+    "dev": "tsc && electron .",
+    "build": "tsc",
+    "package:win": "electron-builder --win",
+    "package:mac": "electron-builder --mac",
+    "package:linux": "electron-builder --linux",
+    "train:collect": "cd training/1-collect-data && python collect-all.py",
+    "train:augment": "cd training/2-augment-data && python generate-variations.py",
+    "train:label": "cd training/3-label-data && python label-examples.py",
+    "train:finetune": "cd training/4-fine-tune && python fine-tune.py"
+  },
+  "dependencies": {
+    "electron": "^28.0.0",
+    "ws": "^8.16.0",
+    "llama-node": "^0.1.7",
+    "fast-glob": "^3.3.2",
+    "fs-extra": "^11.3.2",
+    "archiver": "^7.0.0",
+    "extract-zip": "^2.0.1",
+    "crypto": "^1.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "@types/ws": "^8.5.10",
+    "typescript": "^5.3.3",
+    "electron-builder": "^24.9.1"
+  }
+}
+```
+
+### tsconfig.json
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "lib": ["ES2022"],
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "declaration": true,
+    "sourceMap": true
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist", "training"]
+}
+```
+
+---
+
+## TRAINING DATA COLLECTION (CRITICAL)
+
+### Overview
+
+**DO NOT use synthetic data. Use REAL enterprise-grade data from:**
+
+1. **ShareGPT/WildChat** - Real user-AI conversations
+2. **Stack Overflow** - Real developer questions
+3. **GitHub Issues** - Real automation requests
+
+### Data Collection Scripts
+
+#### 1. ShareGPT Collection (training/1-collect-data/collect-sharegpt.py)
+
+```python
+"""
+Extract real user conversations about file/system operations from ShareGPT
+Target: 200 examples
+"""
+
+from datasets import load_dataset
+import json
+import re
+
+# Keywords that indicate file/system operations
+KEYWORDS = [
+    'file', 'folder', 'directory', 'download', 'organize', 
+    'clean', 'delete', 'move', 'copy', 'search', 'find',
+    'compress', 'zip', 'archive', 'disk space', 'storage',
+    'temp', 'cache', 'duplicate', 'rename'
+]
+
+def extract_sharegpt_examples(limit=200):
+    """Extract relevant conversations from ShareGPT dataset"""
+    
+    # Load dataset
+    print("Loading ShareGPT dataset...")
+    dataset = load_dataset("lmsys/lmsys-chat-1m", split="train", streaming=True)
+    
+    examples = []
+    
+    for conversation in dataset:
+        # Get first user message
+        if len(conversation['conversation']) < 1:
+            continue
+            
+        user_message = conversation['conversation'][0]['content']
+        user_lower = user_message.lower()
+        
+        # Check if related to file/system operations
+        if any(keyword in user_lower for keyword in KEYWORDS):
+            examples.append({
+                'input': user_message.strip(),
+                'source': 'sharegpt',
+                'conversation_id': conversation.get('conversation_id', 'unknown')
+            })
+            
+            print(f"Found {len(examples)}/{limit} examples", end='\r')
+            
+            if len(examples) >= limit:
+                break
+    
+    return examples
+
+if __name__ == "__main__":
+    examples = extract_sharegpt_examples(200)
+    
+    # Save to file
+    with open('../dataset/raw/sharegpt-raw.json', 'w') as f:
+        json.dump(examples, f, indent=2)
+    
+    print(f"\nExtracted {len(examples)} examples from ShareGPT")
+    print("Saved to: training/dataset/raw/sharegpt-raw.json")
+```
+
+#### 2. Stack Overflow Collection (training/1-collect-data/collect-stackoverflow.py)
+
+```python
+"""
+Extract file/system operation questions from Stack Overflow
+Target: 200 examples
+"""
+
+import xml.etree.ElementTree as ET
+import json
+import re
+from html.parser import HTMLParser
+
+class MLStripper(HTMLParser):
+    """Strip HTML tags from text"""
+    def __init__(self):
+        super().__init__()
+        self.reset()
+        self.fed = []
+    
+    def handle_data(self, d):
+        self.fed.append(d)
+    
+    def get_data(self):
+        return ''.join(self.fed)
+
+def strip_html(html):
+    """Remove HTML tags"""
+    s = MLStripper()
+    s.feed(html)
+    return s.get_data()
+
+def extract_stackoverflow_examples(xml_file='Posts.xml', limit=200):
+    """
+    Extract file operation questions from Stack Overflow dump
+    Download from: https://archive.org/details/stackexchange
+    """
+    
+    print("Parsing Stack Overflow XML...")
+    tree = ET.parse(xml_file)
+    root = tree.getroot()
+    
+    examples = []
+    keywords = ['file', 'directory', 'folder', 'organize', 'script', 'command', 'automate']
+    
+    for post in root.findall('.//row[@PostTypeId="1"]'):  # Questions only
+        title = post.get('Title', '').lower()
+        body = post.get('Body', '').lower()
+        
+        # Check if related to file operations
+        if any(kw in title or kw in body for kw in keywords):
+            # Clean title (remove HTML)
+            clean_title = strip_html(post.get('Title', ''))
+            
+            examples.append({
+                'input': clean_title,
+                'tags': post.get('Tags', ''),
+                'score': int(post.get('Score', 0)),
+                'source': 'stackoverflow'
+            })
+            
+            print(f"Found {len(examples)}/{limit} examples", end='\r')
+            
+            if len(examples) >= limit:
+                break
+    
+    # Sort by score (higher quality questions first)
+    examples.sort(key=lambda x: x['score'], reverse=True)
+    
+    return examples[:limit]
+
+if __name__ == "__main__":
+    # Requires Stack Overflow data dump
+    # Download from: https://archive.org/details/stackexchange
+    
+    print("Note: Download Stack Overflow Posts.xml first")
+    print("From: https://archive.org/details/stackexchange")
+    
+    # Uncomment when you have the file:
+    # examples = extract_stackoverflow_examples('path/to/Posts.xml', 200)
+    # 
+    # with open('../dataset/raw/stackoverflow-raw.json', 'w') as f:
+    #     json.dump(examples, f, indent=2)
+```
+
+#### 3. GitHub Issues Collection (training/1-collect-data/collect-github.py)
+
+```python
+"""
+Extract automation/file operation requests from GitHub issues
+Target: 100 examples
+"""
+
+import requests
+import json
+import time
+
+GITHUB_TOKEN = "your_github_token_here"  # Optional, increases rate limit
+
+SEARCH_QUERIES = [
+    "organize files script",
+    "automate cleanup",
+    "find duplicate files",
+    "batch rename files",
+    "compress old logs",
+    "file organization tool"
+]
+
+def search_github_issues(query, limit=20):
+    """Search GitHub issues for file operation requests"""
+    
+    headers = {}
+    if GITHUB_TOKEN:
+        headers['Authorization'] = f'token {GITHUB_TOKEN}'
+    
+    url = f"https://api.github.com/search/issues?q={query}+type:issue&per_page={limit}"
+    
+    response = requests.get(url, headers=headers)
+    
+    if response.status_code != 200:
+        print(f"Error: {response.status_code}")
+        return []
+    
+    return response.json().get('items', [])
+
+def extract_github_examples(limit=100):
+    """Extract examples from GitHub issues"""
+    
+    examples = []
+    
+    for query in SEARCH_QUERIES:
+        print(f"Searching: {query}")
+        
+        issues = search_github_issues(query, limit=20)
+        
+        for issue in issues:
+            examples.append({
+                'input': issue['title'],
+                'body': issue['body'][:200] if issue['body'] else '',  # First 200 chars
+                'url': issue['html_url'],
+                'source': 'github'
+            })
+        
+        print(f"Total: {len(examples)} examples")
+        
+        if len(examples) >= limit:
+            break
+        
+        # Rate limiting (be nice to GitHub)
+        time.sleep(2)
+    
+    return examples[:limit]
+
+if __name__ == "__main__":
+    examples = extract_github_examples(100)
+    
+    with open('../dataset/raw/github-raw.json', 'w') as f:
+        json.dump(examples, f, indent=2)
+    
+    print(f"\nExtracted {len(examples)} examples from GitHub")
+```
+
+### Data Augmentation (training/2-augment-data/generate-variations.py)
+
+```python
+"""
+Generate natural variations of real examples
+Target: 300 variations from 500 real examples
+"""
+
+import json
+import random
+
+def generate_variations(example):
+    """Generate 0-2 variations per example"""
+    
+    input_text = example['input']
+    variations = []
+    
+    # Variation strategies:
+    
+    # 1. Rephrase with synonyms
+    rephrases = {
+        'find': ['search for', 'locate', 'look for', 'show me'],
+        'delete': ['remove', 'get rid of', 'erase'],
+        'organize': ['sort', 'arrange', 'structure', 'tidy up'],
+        'files': ['documents', 'items'],
+        'folder': ['directory'],
+    }
+    
+    # 2. Add/remove politeness
+    if not any(word in input_text.lower() for word in ['please', 'can you', 'could you']):
+        variations.append(f"Could you {input_text.lower()}")
+    
+    # 3. Make more casual/formal
+    if '?' in input_text:
+        variations.append(input_text.replace('?', '').strip())
+    
+    return variations[:2]  # Max 2 variations per example
+
+if __name__ == "__main__":
+    # Load real data
+    with open('../dataset/raw/all-real-examples.json', 'r') as f:
+        real_examples = json.load(f)
+    
+    augmented = []
+    
+    for example in real_examples:
+        # Keep original
+        augmented.append(example)
+        
+        # Add variations
+        variations = generate_variations(example)
+        for var in variations:
+            augmented.append({
+                'input': var,
+                'source': f"{example['source']}_variation",
+                'original': example['input']
+            })
+    
+    with open('../dataset/processed/augmented-examples.json', 'w') as f:
+        json.dump(augmented, f, indent=2)
+    
+    print(f"Augmented {len(real_examples)} → {len(augmented)} examples")
+```
+
+### Labeling (training/3-label-data/label-examples.py)
+
+```python
+"""
+Label examples with correct tool calls
+This is semi-automated but requires manual review
+"""
+
+import json
+
+# Tool mapping rules
+TOOL_RULES = {
+    'read': 'read_file',
+    'show': 'list_directory',
+    'list': 'list_directory',
+    'find': 'search_files',
+    'search': 'search_files',
+    'organize': 'organize_directory',
+    'delete': 'delete_file',
+    'remove': 'delete_file',
+    'move': 'move_file',
+    'copy': 'copy_file',
+    'rename': 'batch_rename',
+    'compress': 'compress_files',
+    'zip': 'compress_files',
+    'unzip': 'extract_archive',
+    'duplicate': 'find_duplicates',
+    'space': 'analyze_disk_usage',
+}
+
+def auto_label(input_text):
+    """Attempt to automatically label with tool call"""
+    
+    text_lower = input_text.lower()
+    
+    # Simple keyword matching
+    for keyword, tool in TOOL_RULES.items():
+        if keyword in text_lower:
+            return {
+                'tool': tool,
+                'confidence': 'low',  # Requires manual review
+                'params': {}  # To be filled manually
+            }
+    
+    return None
+
+def label_dataset(input_file, output_file):
+    """Label all examples"""
+    
+    with open(input_file, 'r') as f:
+        examples = json.load(f)
+    
+    labeled = []
+    
+    for i, example in enumerate(examples):
+        auto_label_result = auto_label(example['input'])
+        
+        labeled_example = {
+            'id': i,
+            'input': example['input'],
+            'output': auto_label_result,
+            'source': example['source'],
+            'needs_review': True  # Always review
+        }
+        
+        labeled.append(labeled_example)
+        
+        print(f"Labeled {i+1}/{len(examples)}", end='\r')
+    
+    with open(output_file, 'w') as f:
+        json.dump(labeled, f, indent=2)
+    
+    print(f"\nLabeled {len(labeled)} examples")
+    print("⚠️  MANUAL REVIEW REQUIRED")
+    print("Review each example and fill in correct tool + params")
+
+if __name__ == "__main__":
+    label_dataset(
+        '../dataset/processed/augmented-examples.json',
+        '../dataset/processed/labeled-needs-review.json'
+    )
+```
+
+### Fine-Tuning (training/4-fine-tune/fine-tune.py)
+
+```python
+"""
+Fine-tune Llama 3.2 3B on labeled dataset using QLoRA
+Requires: transformers, peft, bitsandbytes, accelerate
+"""
+
+import json
+import torch
+from transformers import (
+    AutoTokenizer, 
+    AutoModelForCausalLM,
+    TrainingArguments,
+    Trainer
+)
+from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
+from datasets import Dataset
+
+# Model configuration
+MODEL_NAME = "meta-llama/Llama-3.2-3B-Instruct"
+OUTPUT_DIR = "./fine-tuned-model"
+
+# Training configuration
+TRAINING_CONFIG = {
+    "learning_rate": 2e-4,
+    "num_epochs": 3,
+    "batch_size": 4,
+    "lora_rank": 16,
+    "lora_alpha": 32,
+    "lora_dropout": 0.05
+}
+
+def load_training_data(file_path):
+    """Load and format training data"""
+    
+    with open(file_path, 'r') as f:
+        data = json.load(f)
+    
+    # Format for training
+    formatted = []
+    for example in data:
+        if 'output' not in example or example['output'] is None:
+            continue
+        
+        # Create prompt-completion pair
+        prompt = f"Convert this request to a tool call: {example['input']}\nOutput:"
+        completion = json.dumps(example['output'])
+        
+        formatted.append({
+            'text': f"{prompt} {completion}"
+        })
+    
+    return Dataset.from_list(formatted)
+
+def setup_model():
+    """Load model with QLoRA configuration"""
+    
+    # Load tokenizer
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+    tokenizer.pad_token = tokenizer.eos_token
+    
+    # Load model in 4-bit
+    model = AutoModelForCausalLM.from_pretrained(
+        MODEL_NAME,
+        load_in_4bit=True,
+        torch_dtype=torch.float16,
+        device_map="auto"
+    )
+    
+    # Prepare for training
+    model = prepare_model_for_kbit_training(model)
+    
+    # LoRA config
+    lora_config = LoraConfig(
+        r=TRAINING_CONFIG["lora_rank"],
+        lora_alpha=TRAINING_CONFIG["lora_alpha"],
+        target_modules=["q_proj", "v_proj"],
+        lora_dropout=TRAINING_CONFIG["lora_dropout"],
+        bias="none",
+        task_type="CAUSAL_LM"
+    )
+    
+    model = get_peft_model(model, lora_config)
+    
+    return model, tokenizer
+
+def train():
+    """Fine-tune the model"""
+    
+    print("Loading training data...")
+    dataset = load_training_data('../dataset/final/training-data.json')
+    
+    # Split train/val
+    split = dataset.train_test_split(test_size=0.2)
+    train_dataset = split['train']
+    eval_dataset = split['test']
+    
+    print(f"Training examples: {len(train_dataset)}")
+    print(f"Validation examples: {len(eval_dataset)}")
+    
+    print("\nLoading model...")
+    model, tokenizer = setup_model()
+    
+    # Training arguments
+    training_args = TrainingArguments(
+        output_dir=OUTPUT_DIR,
+        num_train_epochs=TRAINING_CONFIG["num_epochs"],
+        per_device_train_batch_size=TRAINING_CONFIG["batch_size"],
+        learning_rate=TRAINING_CONFIG["learning_rate"],
+        logging_steps=10,
+        save_strategy="epoch",
+        evaluation_strategy="epoch",
+        fp16=True,
+        report_to="none"
+    )
+    
+    # Trainer
+    trainer = Trainer(
+        model=model,
+        args=training_args,
+        train_dataset=train_dataset,
+        eval_dataset=eval_dataset
+    )
+    
+    print("\nStarting training...")
+    trainer.train()
+    
+    print("\nSaving model...")
+    model.save_pretrained(OUTPUT_DIR)
+    tokenizer.save_pretrained(OUTPUT_DIR)
+    
+    print("✅ Training complete!")
+
+if __name__ == "__main__":
+    train()
+```
+
+---
+
+## IMPLEMENTATION REQUIREMENTS
+
+### 1. Main Process (src/main/index.ts)
+
+```typescript
+import { app, Tray, Menu } from 'electron'
+import { WebSocketServer } from './websocket-server'
+import { ModelDownloader } from './services/model-downloader'
+import { Logger } from './utils/logger'
+
+class LEADesktopApp {
+  private wsServer: WebSocketServer | null = null
+  private tray: Tray | null = null
+  private logger: Logger
+  
+  constructor() {
+    this.logger = new Logger('LEA')
+  }
+  
+  async start(): Promise<void> {
+    await app.whenReady()
+    
+    this.logger.info('🚀 Starting LEA...')
+    
+    // Hide from dock/taskbar (headless)
+    if (process.platform === 'darwin') {
+      app.dock.hide()
+    }
+    
+    // Create system tray
+    this.createSystemTray()
+    
+    // Download model if needed
+    await this.ensureModelDownloaded()
+    
+    // Start WebSocket server
+    this.wsServer = new WebSocketServer(3002, this.logger)
+    await this.wsServer.start()
+    
+    this.logger.info('✅ LEA ready')
+    
+    this.setupLifecycle()
+  }
+  
+  private createSystemTray(): void {
+    this.tray = new Tray('/path/to/icon.png')
+    
+    const menu = Menu.buildFromTemplate([
+      { label: 'LEA is running', enabled: false },
+      { type: 'separator' },
+      { label: 'Open Settings', click: () => this.openSettings() },
+      { type: 'separator' },
+      { label: 'Quit LEA', click: () => this.quit() }
+    ])
+    
+    this.tray.setContextMenu(menu)
+    this.tray.setToolTip('LEA - Local Environment Assistant')
+  }
+  
+  private async ensureModelDownloaded(): Promise<void> {
+    const downloader = new ModelDownloader(this.logger)
+    
+    if (!downloader.modelExists()) {
+      this.logger.info('Downloading model...')
+      await downloader.downloadModel((progress) => {
+        // Send progress to connected browser clients
+        this.wsServer?.broadcast({
+          type: 'model_download_progress',
+          ...progress
+        })
+      })
+    }
+  }
+  
+  private setupLifecycle(): void {
+    app.on('window-all-closed', () => {
+      // Don't quit - we're headless
+    })
+    
+    app.on('before-quit', async () => {
+      await this.quit()
+    })
+  }
+  
+  private openSettings(): void {
+    // Open browser to settings page
+    require('electron').shell.openExternal('http://localhost:3000/settings')
+  }
+  
+  private async quit(): Promise<void> {
+    this.logger.info('🛑 Stopping LEA...')
+    
+    if (this.wsServer) {
+      await this.wsServer.stop()
+    }
+    
+    app.quit()
+  }
+}
+
+// Start app
+const leaApp = new LEADesktopApp()
+
+process.on('SIGINT', async () => await leaApp.quit())
+process.on('SIGTERM', async () => await leaApp.quit())
+
+leaApp.start().catch((error) => {
+  console.error('Failed to start LEA:', error)
+  process.exit(1)
+})
+```
+
+### 2. Base Tool Class (src/main/tools/base-tool.ts)
+
+```typescript
+export interface ToolParams {
+  [key: string]: any
+}
+
+export interface ParameterDefinition {
+  type: 'string' | 'number' | 'boolean' | 'array'
+  description: string
+  required?: boolean
+  enum?: string[]
+  default?: any
+}
+
+export interface ToolExecutionResult {
+  success: boolean
+  data?: any
+  error?: string
+  executionTime?: number
+}
+
+export abstract class BaseTool {
+  abstract name: string
+  abstract description: string
+  abstract parameters: Record<string, ParameterDefinition>
+  protected logger: Logger
+
+  constructor() {
+    this.logger = new Logger(`Tool-${this.name}`)
+  }
+
+  getDefinition(): ToolDefinition {
+    return {
+      name: this.name,
+      description: this.description,
+      parameters: this.parameters
+    }
+  }
+
+  validateParams(params: ToolParams): void {
+    for (const [key, schema] of Object.entries(this.parameters)) {
+      if (schema.required && !(key in params)) {
+        throw new Error(`Missing required parameter: ${key}`)
+      }
+
+      if (key in params) {
+        const value = params[key]
+        const type = Array.isArray(value) ? 'array' : typeof value
+
+        if (schema.type !== type) {
+          throw new Error(`Parameter ${key} must be of type ${schema.type}`)
+        }
+
+        if (schema.enum && !schema.enum.includes(value)) {
+          throw new Error(`Parameter ${key} must be one of: ${schema.enum.join(', ')}`)
+        }
+      }
+    }
+  }
+
+  async execute(params: ToolParams): Promise<ToolExecutionResult> {
+    const startTime = Date.now()
+    
+    try {
+      this.logger.info(`Executing ${this.name}`)
+      this.validateParams(params)
+      
+      const result = await this.executeTool(params)
+      const executionTime = Date.now() - startTime
+      
+      this.logger.info(`Tool ${this.name} completed in ${executionTime}ms`)
+      
+      return {
+        success: true,
+        data: result,
+        executionTime
+      }
+    } catch (error: any) {
+      const executionTime = Date.now() - startTime
+      this.logger.error(`Tool ${this.name} failed:`, error)
+      
+      return {
+        success: false,
+        error: error.message,
+        executionTime
+      }
+    }
+  }
+
+  abstract executeTool(params: ToolParams): Promise<any>
+}
+```
+
+---
+
+## LOCAL LLM TRAINING APPROACH
+
+### Overview
+
+**CRITICAL:** LEA Desktop uses a **LOCAL Llama 3.2 3B model** for privacy-preserving intent parsing. This is NOT about replacing your web app's cloud LLM - it's about keeping local file/system operations PRIVATE.
+
+**Why Local LLM?**
+1. 🔒 **Privacy**: File paths, directory structures, system info never sent to cloud
+2. ⚡ **Speed**: Local inference (50-100ms) comparable to cloud API latency
+3. 🎯 **Specialized**: Fine-tuned specifically for file/system tool routing
+4. 🔌 **Offline**: Works without internet connection
+
+**Model Specifications:**
+- Base Model: Llama 3.2 3B Instruct
+- Quantization: Q4_K_M (2GB on disk, ~3GB in RAM)
+- Inference: llama.cpp for fast CPU inference
+- Training: QLoRA fine-tuning on 1000+ real examples
+- Accuracy Target: 95%+ on tool routing
+
+The original plan in the document already covers this in detail (lines 243-763). The key scripts are:
+
+#### 1. ShareGPT Data Collection (lines 256-316)
+- Extract real user-AI conversations about file operations
+- Filter by keywords: 'file', 'folder', 'directory', 'organize', etc.
+- Target: 200 real examples from lmsys/lmsys-chat-1m dataset
+
+#### 2. Stack Overflow Collection (lines 318-401)
+- Extract file operation questions from Stack Overflow dump
+- Focus on highly-voted questions about automation/scripting
+- Target: 200 examples from archive.org Stack Overflow data
+
+#### 3. GitHub Issues Collection (lines 403-478)
+- Search GitHub for file organization/automation requests
+- Extract issue titles and descriptions
+- Target: 100 examples from real project issues
+
+#### 4. Data Augmentation (lines 480-542)
+- Generate natural variations (0-2 per example)
+- Rephrase with synonyms, add/remove politeness
+- Create ~300 variations from 500 real examples
+
+#### 5. Manual Labeling (lines 544-625)
+- Map examples to correct tool calls with parameters
+- Requires manual review for accuracy
+- Output: labeled dataset ready for fine-tuning
+
+### LLM Fine-Tuning (QLoRA on Llama 3.2 3B)
+
+The original document provides the complete fine-tuning script (lines 627-763). Here's the corrected approach for **model downloading and inference**:
+
+**File:** `src/main/services/model-downloader.ts`
+
+```typescript
+import * as fs from 'fs'
+import * as path from 'path'
+import * as https from 'https'
+import { Logger } from '../utils/logger'
+
+interface DownloadProgress {
+  downloaded: number
+  total: number
+  percentage: number
+}
+
+export class ModelDownloader {
+  private logger: Logger
+  private modelDir: string
+  private modelUrl: string = 'https://huggingface.co/TheBloke/Llama-3.2-3B-Instruct-GGUF/resolve/main/llama-3.2-3b-instruct-q4_k_m.gguf'
+  private modelPath: string
+
+  constructor(logger: Logger) {
+    this.logger = logger
+    this.modelDir = path.join(__dirname, '../../models')
+    this.modelPath = path.join(this.modelDir, 'llama-3.2-3b-instruct-q4.gguf')
+  }
+
+  modelExists(): boolean {
+    return fs.existsSync(this.modelPath)
+  }
+
+  async downloadModel(onProgress?: (progress: DownloadProgress) => void): Promise<void> {
+    if (this.modelExists()) {
+      this.logger.info('Model already exists, skipping download')
+      return
+    }
+
+    // Ensure model directory exists
+    if (!fs.existsSync(this.modelDir)) {
+      fs.mkdirSync(this.modelDir, { recursive: true })
+    }
+
+    this.logger.info('📥 Downloading Llama 3.2 3B model...')
+    this.logger.info(`URL: ${this.modelUrl}`)
+    
+    return new Promise((resolve, reject) => {
+      const file = fs.createWriteStream(this.modelPath)
+      
+      https.get(this.modelUrl, (response) => {
+        const total = parseInt(response.headers['content-length'] || '0', 10)
+        let downloaded = 0
+
+        response.on('data', (chunk) => {
+          downloaded += chunk.length
+          file.write(chunk)
+          
+          if (onProgress && total > 0) {
+            onProgress({
+              downloaded,
+              total,
+              percentage: (downloaded / total) * 100
+            })
+          }
+        })
+
+        response.on('end', () => {
+          file.end()
+          this.logger.info('✅ Model downloaded successfully')
+          resolve()
+        })
+
+        response.on('error', (error) => {
+          fs.unlinkSync(this.modelPath)
+          reject(error)
+        })
+      }).on('error', (error) => {
+        reject(error)
+      })
+    })
+  }
+}
+```
+
+**File:** `src/main/llm-router.ts`
+
+```typescript
+import * as path from 'path'
+import { spawn, ChildProcess } from 'child_process'
+import { Logger } from './utils/logger'
+
+interface ToolCall {
+  tool: string
+  params: Record<string, any>
+  confidence: number
+}
+
+export class LLMRouter {
+  private logger: Logger
+  private modelPath: string
+  private llamaProcess: ChildProcess | null = null
+  private isLoaded: boolean = false
+
+  constructor(logger: Logger) {
+    this.logger = logger
+    this.modelPath = path.join(__dirname, '../models/llama-3.2-3b-instruct-q4.gguf')
+  }
+
+  async load(): Promise<boolean> {
+    try {
+      if (!require('fs').existsSync(this.modelPath)) {
+        this.logger.error('❌ Model file not found:', this.modelPath)
+        return false
+      }
+
+      this.logger.info('✅ LLM router loaded')
+      this.isLoaded = true
+      return true
+    } catch (error) {
+      this.logger.error('❌ Failed to load LLM:', error)
+      return false
+    }
+  }
+
+  async parseIntent(userMessage: string): Promise<ToolCall | null> {
+    if (!this.isLoaded) {
+      this.logger.warn('⚠️ LLM not loaded, cannot parse intent')
+      return null
+    }
+
+    try {
+      // Build prompt for tool routing
+      const prompt = this.buildToolRoutingPrompt(userMessage)
+      
+      // Run inference using llama.cpp
+      const result = await this.runInference(prompt)
+      
+      // Parse tool call from LLM output
+      return this.parseToolCall(result)
+
+    } catch (error) {
+      this.logger.error('❌ Failed to parse intent:', error)
+      return null
+    }
+  }
+
+  private buildToolRoutingPrompt(userMessage: string): string {
+    return `<|begin_of_text|><|start_header_id|>system<|end_header_id|>
+You are a file/system operations assistant. Parse the user's request and output ONLY a JSON tool call.
+
+Available tools:
+- read_file: Read file contents
+- write_file: Write to file
+- list_directory: List directory contents
+- search_files: Search for files
+- create_directory: Create new directory
+- delete_file: Delete file/directory
+- move_file: Move/rename file
+- copy_file: Copy file
+- execute_command: Run shell command
+- get_file_info: Get file metadata
+- organize_directory: Organize files by type
+- find_duplicates: Find duplicate files
+- batch_rename: Rename multiple files
+- compress_files: Compress to archive
+- extract_archive: Extract archive
+- clean_temp_files: Clean temporary files
+- analyze_disk_usage: Analyze disk space
+- smart_file_search: Search file contents
+
+Output format (JSON only, no explanation):
+{"tool": "tool_name", "params": {"param": "value"}}
+<|eot_id|><|start_header_id|>user<|end_header_id|>
+${userMessage}<|eot_id|><|start_header_id|>assistant<|end_header_id|>
+`
+  }
+
+  private async runInference(prompt: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+      // Use llama.cpp's main executable for inference
+      const llamaCppPath = 'llama-cli' // Or path to compiled llama.cpp binary
+      
+      const args = [
+        '-m', this.modelPath,
+        '-p', prompt,
+        '-n', '128', // Max tokens
+        '--temp', '0.1', // Low temperature for consistent routing
+        '--top-p', '0.9',
+        '-c', '2048' // Context size
+      ]
+
+      const process = spawn(llamaCppPath, args)
+      let output = ''
+      let error = ''
+
+      process.stdout.on('data', (data) => {
+        output += data.toString()
+      })
+
+      process.stderr.on('data', (data) => {
+        error += data.toString()
+      })
+
+      process.on('close', (code) => {
+        if (code === 0) {
+          resolve(output)
+        } else {
+          reject(new Error(`llama.cpp exited with code ${code}: ${error}`))
+        }
+      })
+
+      setTimeout(() => {
+        process.kill()
+        reject(new Error('Inference timeout'))
+      }, 5000)
+    })
+  }
+
+  private parseToolCall(llmOutput: string): ToolCall | null {
+    try {
+      // Extract JSON from output
+      const jsonMatch = llmOutput.match(/\{[\s\S]*"tool"[\s\S]*\}/)
+      if (!jsonMatch) {
+        this.logger.warn('⚠️ No valid tool call found in LLM output')
+        return null
+      }
+
+      const toolCall = JSON.parse(jsonMatch[0])
+      
+      return {
+        tool: toolCall.tool,
+        params: toolCall.params || {},
+        confidence: 0.9 // Could be enhanced with actual confidence scores
+      }
+
+    } catch (error) {
+      this.logger.error('❌ Failed to parse tool call:', error)
+      return null
+    }
+  }
+
+  async unload(): Promise<void> {
+    if (this.llamaProcess) {
+      this.llamaProcess.kill()
+      this.llamaProcess = null
+    }
+    this.isLoaded = false
+  }
+}
+```
+
+---
+
+## BUILD CONFIGURATION
+
+### Electron Builder Config
+
+**File:** `electron-builder.yml`
+
+```yaml
+appId: com.lea.desktop
+productName: LEA Desktop
+copyright: Copyright © 2025 LEA
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - assets/**/*
+  - models/**/*
+  - package.json
+  - '!training/**/*'
+  - '!tests/**/*'
+  - '!**/*.ts'
+  - '!**/*.map'
+
+# Platform-specific configs
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+    - target: zip
+      arch: [x64, arm64]
+  icon: assets/icons/icon.icns
+  hardenedRuntime: true
+  gatekeeperAssess: false
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+  icon: assets/icons/icon.ico
+
+linux:
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+  icon: assets/icons/icon.png
+  category: Development
+
+# Auto-updater
+publish:
+  provider: github
+  repo: lea-desktop
+  owner: your-org
+```
+
+---
+
+## DESKTOP APP INSTALLATION GUIDE
+
+### For End Users
+
+#### Windows Installation
+1. Download `LEA-Desktop-Setup.exe` from releases
+2. Run installer (may need to allow in Windows Defender)
+3. Follow installation wizard
+4. LEA will start automatically in system tray
+5. Open your browser to `localhost:3000` - LEA tools now available
+
+#### macOS Installation
+1. Download `LEA-Desktop.dmg` from releases
+2. Open DMG and drag LEA to Applications
+3. First launch: Right-click > Open (to bypass Gatekeeper)
+4. LEA will start in menu bar
+5. Open your browser - LEA tools now available
+
+#### Linux Installation
+```bash
+# AppImage (Ubuntu/Debian)
+chmod +x LEA-Desktop.AppImage
+./LEA-Desktop.AppImage
+
+# Or install DEB package
+sudo dpkg -i lea-desktop_1.0.0_amd64.deb
+lea-desktop
+```
+
+### For Developers
+
+#### Development Setup
+```bash
+# Clone repository
+git clone <your-repo>
+cd lea-desktop
+
+# Install dependencies
+npm install
+
+# Train intent classifier (optional)
+cd training
+python3 train-intent-classifier.py
+cd ..
+
+# Build TypeScript
+npm run build
+
+# Run in development mode
+npm run dev
+```
+
+#### Building Distributables
+```bash
+# Build for current platform
+npm run package
+
+# Build for all platforms (requires platform-specific tools)
+npm run package:all
+
+# Output in ./release/ directory
+```
+
+---
+
+## BROWSER INTEGRATION
+
+### WebSocket Client for Web App
+
+**File:** `lea-browser/lib/lea-connection.ts`
+
+```typescript
+export class LEAConnection {
+  private ws: WebSocket | null = null
+  private isConnected: boolean = false
+  private reconnectAttempts: number = 0
+  private maxReconnectAttempts: number = 5
+  private reconnectDelay: number = 1000
+
+  async connect(): Promise<boolean> {
+    return new Promise((resolve, reject) => {
+      try {
+        this.ws = new WebSocket('ws://localhost:3002')
+        
+        this.ws.onopen = () => {
+          this.isConnected = true
+          this.reconnectAttempts = 0
+          console.log('✅ Connected to LEA Desktop')
+          resolve(true)
+        }
+
+        this.ws.onerror = (error) => {
+          console.error('❌ LEA connection error:', error)
+          reject(error)
+        }
+
+        this.ws.onclose = () => {
+          this.isConnected = false
+          console.warn('🔌 LEA disconnected')
+          this.scheduleReconnect()
+        }
+
+      } catch (error) {
+        reject(error)
+      }
+    })
+  }
+
+  private scheduleReconnect(): void {
+    if (this.reconnectAttempts >= this.maxReconnectAttempts) {
+      console.error('❌ Max LEA reconnection attempts reached')
+      return
+    }
+
+    this.reconnectAttempts++
+    const delay = this.reconnectDelay * Math.pow(2, this.reconnectAttempts - 1)
+
+    setTimeout(() => {
+      console.log(`🔄 Reconnecting to LEA (attempt ${this.reconnectAttempts})...`)
+      this.connect().catch(() => this.scheduleReconnect())
+    }, delay)
+  }
+
+  async executeTool(toolName: string, params: any): Promise<any> {
+    if (!this.isConnected) {
+      throw new Error('Not connected to LEA Desktop')
+    }
+
+    return new Promise((resolve, reject) => {
+      const requestId = `req-${Date.now()}`
+      
+      const timeout = setTimeout(() => {
+        reject(new Error('Tool execution timeout'))
+      }, 30000)
+
+      const messageHandler = (event: MessageEvent) => {
+        const message = JSON.parse(event.data)
+        if (message.requestId === requestId) {
+          clearTimeout(timeout)
+          this.ws?.removeEventListener('message', messageHandler)
+          
+          if (message.success) {
+            resolve(message.data)
+          } else {
+            reject(new Error(message.error))
+          }
+        }
+      }
+
+      this.ws?.addEventListener('message', messageHandler)
+      
+      this.ws?.send(JSON.stringify({
+        type: 'tool_execution',
+        requestId,
+        tool: toolName,
+        params
+      }))
+    })
+  }
+
+  disconnect(): void {
+    if (this.ws) {
+      this.ws.close()
+      this.ws = null
+      this.isConnected = false
+    }
+  }
+}
+```
+
+---
+
+## SUMMARY & IMPLEMENTATION ROADMAP
+
+### What LEA Desktop Provides
+
+1. **Privacy-Preserving Local AI** - Llama 3.2 3B (2GB quantized) for private intent parsing
+2. **18 Powerful Tools** - File operations, system info, and advanced automation
+3. **Headless Electron App** - WebSocket server on port 3002, system tray only
+4. **Cross-Platform Support** - Windows, macOS, Linux installers with auto-update
+5. **Browser Integration** - Seamless connection from web app via WebSocket
+6. **Offline Capable** - Works without internet once model is downloaded
+
+### Why Local LLM Matters
+
+- 🔒 **Privacy**: File paths, directory structures, system info never sent to cloud
+- ⚡ **Speed**: Local inference (50-100ms) comparable to cloud API latency  
+- 🎯 **Specialized**: Fine-tuned specifically for file/system tool routing
+- 🔌 **Offline**: Works without internet connection after initial setup
+- 💰 **Cost**: No per-request API costs for local operations
+- 🛡️ **Security**: Sensitive enterprise data stays on user's machine
+
+### Architecture Comparison
+
+| Component | Web App (Cloud) | LEA Desktop (Local) |
+|-----------|----------------|---------------------|
+| **Primary LLM** | GPT-4/Claude API | Llama 3.2 3B (local) |
+| **Purpose** | General chat, reasoning | File/system tool routing |
+| **Data Privacy** | Sent to cloud providers | Stays on local machine |
+| **Training** | Pre-trained by provider | Fine-tuned on file operations |
+| **Inference** | API calls (~200-500ms) | Local llama.cpp (~50-100ms) |
+| **Cost** | Per-token pricing | One-time download |
+| **Offline** | Requires internet | Works offline |
+
+### Next Steps
+
+1. **Week 1:** Implement core desktop app
+   - Electron setup
+   - WebSocket server
+   - Basic tool implementations
+
+2. **Week 2:** Tool development
+   - Implement all 18 tools
+   - Add security validation
+   - Create test suite
+
+3. **Week 3:** Training & Integration
+   - Train intent classifier
+   - Integrate with web app
+   - Test end-to-end flow
+
+4. **Week 4:** Polish & Deploy
+   - Create installers
+   - Write documentation
+   - Prepare for release
+
+---
+
+## REFERENCE ARCHITECTURE
+
+Complete privacy-preserving architecture with local LLM:
+
+```
+┌────────────────────────────────────────────────────────┐
+│            WEB APPLICATION (Browser)                   │
+│  ┌──────────────────────────────────────────────┐     │
+│  │  Chat Interface                               │     │
+│  │  • Main LLM: GPT-4/Claude (cloud) for chat   │     │
+│  │  • Detects need for local file operations    │     │
+│  │  • Sends requests to LEA Desktop             │     │
+│  └──────────────┬───────────────────────────────┘     │
+│                 │ WebSocket (ws://localhost:3002)     │
+└─────────────────┼──────────────────────────────────────┘
+                  │
+                  │ User: "organize my Downloads folder"
+                  │       "show me GPU info"  
+                  │       "find duplicate photos"
+                  ▼
+┌────────────────────────────────────────────────────────┐
+│            LEA DESKTOP APP (Headless)                  │
+│  ┌──────────────────────────────────────────────┐     │
+│  │  WebSocket Server (port 3002)                │     │
+│  │  • Receives requests from browser             │     │
+│  │  • Manages authentication                     │     │
+│  │  • Routes to Local LLM Router                │     │
+│  └──────────────┬───────────────────────────────┘     │
+│                 ▼                                      │
+│  ┌──────────────────────────────────────────────┐     │
+│  │  LOCAL LLM ROUTER (Privacy Layer)            │     │
+│  │  • Llama 3.2 3B (2GB Q4_K_M quantized)       │     │
+│  │  • Inference via llama.cpp (50-100ms)        │     │
+│  │  • Fine-tuned on file/system operations      │     │
+│  │  • Parses intent → tool call (JSON)          │     │
+│  │  • NO DATA SENT TO CLOUD                     │     │
+│  └──────────────┬───────────────────────────────┘     │
+│                 ▼                                      │
+│  ┌──────────────────────────────────────────────┐     │
+│  │  Tool Registry (18 tools)                    │     │
+│  │                                               │     │
+│  │  BASIC (10):                                  │     │
+│  │  • read_file, write_file, list_directory     │     │
+│  │  • search_files, create_directory            │     │
+│  │  • delete_file, move_file, copy_file         │     │
+│  │  • execute_command, get_file_info            │     │
+│  │                                               │     │
+│  │  ADVANCED (8):                                │     │
+│  │  • organize_directory, find_duplicates       │     │
+│  │  • batch_rename, compress_files              │     │
+│  │  • extract_archive, clean_temp_files         │     │
+│  │  • analyze_disk_usage, smart_file_search     │     │
+│  └──────────────┬───────────────────────────────┘     │
+│                 ▼                                      │
+│  ┌──────────────────────────────────────────────┐     │
+│  │  Local File System / OS                      │     │
+│  │  • All operations execute locally             │     │
+│  │  • Results returned to browser                │     │
+│  └──────────────────────────────────────────────┘     │
+└────────────────────────────────────────────────────────┘
+```
+
+### Data Flow Example
+
+**User Request:** "organize my Downloads folder by file type"
+
+1. **Browser → LEA Desktop** (WebSocket):
+   ```json
+   {
+     "type": "tool_request",
+     "message": "organize my Downloads folder by file type",
+     "userId": "user123"
+   }
+   ```
+
+2. **LEA Desktop → Local LLM** (Privacy-preserved):
+   - LLM processes request locally (no cloud call)
+   - Parses intent and parameters
+   - Outputs tool call JSON
+
+3. **Local LLM → Tool Registry**:
+   ```json
+   {
+     "tool": "organize_directory",
+     "params": {
+       "path": "~/Downloads",
+       "strategy": "by_extension"
+     }
+   }
+   ```
+
+4. **Tool Execution** (Local):
+   - Reads Downloads folder
+   - Groups files by extension
+   - Creates subdirectories
+   - Moves files
+
+5. **LEA Desktop → Browser** (Result):
+   ```json
+   {
+     "success": true,
+     "tool": "organize_directory",
+     "result": {
+       "organized": 147,
+       "categories": {
+         "Images": 42,
+         "Documents": 38,
+         "Videos": 15,
+         "Archives": 12,
+         "Other": 40
+       }
+     }
+   }
+   ```
+
+### Key Benefits
+
+- ✅ **Privacy-First**: All file operations processed by local LLM
+- ✅ **Production-Ready**: Based on proven Electron + llama.cpp architecture
+- ✅ **Offline Capable**: Works without internet after model download
+- ✅ **Fast**: Local inference faster than cloud API roundtrip
+- ✅ **Secure**: No sensitive data leaves user's machine
+- ✅ **Scalable**: Can handle enterprise use cases with confidence
+
+---
+
+## DEPLOYMENT REQUIREMENTS
+
+### System Requirements
+
+**Minimum:**
+- CPU: 4 cores (x86_64)
+- RAM: 8GB (3GB for model, 5GB for OS/apps)
+- Disk: 5GB free (2GB for model, 3GB for operations)
+- OS: Windows 10+, macOS 10.15+, Ubuntu 20.04+
+
+**Recommended:**
+- CPU: 8+ cores with AVX2 support
+- RAM: 16GB
+- Disk: 10GB free SSD
+- OS: Latest stable OS version
+
+### Installation Flow
+
+1. **User downloads installer** from website/GitHub releases
+2. **Installer runs**, creates app directory
+3. **On first launch:**
+   - App checks for model file
+   - If not found, downloads Llama 3.2 3B (2GB) from HuggingFace
+   - Shows progress in system tray notification
+   - Takes 2-5 minutes on typical internet connection
+4. **Model loaded**, app ready
+5. **WebSocket server starts** on port 3002
+6. **Browser auto-detects** LEA Desktop and connects
+7. **User can now** use local file operation tools in chat
+
+---
+
+**END OF LEA-DESKTOP BLUEPRINT**
+
+This blueprint provides a complete, privacy-preserving desktop companion for your web application. The local LLM ensures user data never leaves their machine while providing intelligent tool routing for file and system operations.
+
+**Key Distinction:** 
+- Your web app uses cloud LLMs (GPT-4/Claude) for general chat
+- LEA Desktop uses local LLM (Llama 3.2 3B) for private file operations
+- This hybrid approach provides best of both worlds: powerful chat + private local ops
+
+For reference implementations, see OperaV2 in `/media/daniel/PERFORMANCE_SSD/OperaV2/electron-lea-app/` but note they may use simpler routing - the full LOCAL LLM approach in this blueprint is the recommended privacy-preserving architecture.

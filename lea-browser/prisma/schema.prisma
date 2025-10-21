@@ -1,0 +1,258 @@
+// LEA Browser - Prisma Schema
+// Production-grade memory system with optimizations
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../app/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// USER & AUTHENTICATION
+// ============================================
+
+model User {
+  id            String   @id @default(uuid())
+  email         String   @unique
+  name          String?
+  avatarUrl     String?
+  clerkUserId   String   @unique
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  // Relations
+  conversations Conversation[]
+  memories      Memory[]
+  settings      UserSettings?
+  notepad       Notepad?
+  documents     Document[]
+  collections   Collection[]
+  
+  @@map("users")
+}
+
+model UserSettings {
+  id                          String   @id @default(uuid())
+  userId                      String   @unique
+  
+  // Communication preferences
+  communicationStyle          String   @default("professional") // professional, casual, technical, friendly
+  expertiseLevel              String   @default("intermediate") // beginner, intermediate, expert
+  
+  // Memory settings (WITH FIXES)
+  memoryEnabled               Boolean  @default(true)
+  memoryAutoExtract           Boolean  @default(true)
+  memoryExtractionFrequency   String   @default("medium") // low, medium, high
+  memoryShowInContext         Boolean  @default(true)
+  memoryStoreTopics           Boolean  @default(true)
+  memoryStoreDecisions        Boolean  @default(true)
+  memoryStorePreferences      Boolean  @default(true)
+  memoryStoreFileReferences   Boolean  @default(true)
+  memoryRetentionDays         Int      @default(365)
+  
+  // Provider preferences
+  preferredProvider           String   @default("openai") // openai, anthropic
+  
+  createdAt                   DateTime @default(now())
+  updatedAt                   DateTime @updatedAt
+  
+  // Relations
+  user                        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("user_settings")
+}
+
+// ============================================
+// CONVERSATIONS & MESSAGES
+// ============================================
+
+model Conversation {
+  id          String    @id @default(uuid())
+  userId      String
+  title       String
+  model       String    @default("gpt-4") // gpt-4, claude-3, opera-studio
+  archived    Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  // Relations
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages    Message[]
+  memories    Memory[]
+  memoryUsage MemoryUsage[]
+  
+  @@index([userId, updatedAt(sort: Desc)], name: "idx_conversations_user_updated")
+  @@map("conversations")
+}
+
+model Message {
+  id             String   @id @default(uuid())
+  conversationId String
+  role           String   // user, assistant, system, tool
+  content        String   @db.Text
+  metadata       Json?    // tool calls, citations, etc
+  createdAt      DateTime @default(now())
+  
+  // Relations
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  
+  @@index([conversationId, createdAt(sort: Desc)], name: "idx_messages_conversation_created")
+  @@map("messages")
+}
+
+// ============================================
+// MEMORY SYSTEM (WITH ALL OPTIMIZATIONS)
+// ============================================
+
+model Memory {
+  id                  String   @id @default(uuid())
+  userId              String
+  conversationId      String?
+  content             String   @db.Text
+  category            String   @default("other") // topic, decision, preference, file_reference, skill, goal, fact, contact, project, other
+  relevanceScore      Float    @default(1.0)
+  
+  // FIX #5: Embedding storage (99% cost savings)
+  embedding           Float[]  // Vector embedding for semantic search
+  embeddingModel      String?  @default("text-embedding-3-small")
+  embeddingProvider   String   @default("openai") // Always OpenAI for consistency
+  
+  // Versioning & consolidation support
+  version             Int      @default(1)
+  previousVersionId   String?
+  isActive            Boolean  @default(true)
+  extractionTrigger   String?  // auto, manual, scheduled
+  
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  
+  // Relations
+  user                User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation        Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  usage               MemoryUsage[]
+  
+  // Performance indexes
+  @@index([userId, createdAt(sort: Desc)], name: "idx_memories_user_created")
+  @@index([userId, relevanceScore(sort: Desc)], name: "idx_memories_relevance")
+  @@index([userId, isActive], name: "idx_memories_active")
+  @@map("memories")
+}
+
+model MemoryUsage {
+  id             String   @id @default(uuid())
+  memoryId       String
+  conversationId String
+  usedAt         DateTime @default(now())
+  wasHelpful     Boolean? // null = no feedback yet, true/false = user feedback
+  userFeedback   String?  @db.Text
+  
+  // Relations
+  memory         Memory       @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  
+  @@index([memoryId], name: "idx_memory_usage_memory")
+  @@index([conversationId], name: "idx_memory_usage_conversation")
+  // FIX #2: Prevent feedback gaming
+  @@unique([memoryId, conversationId], name: "idx_memory_usage_unique")
+  @@map("memory_usage")
+}
+
+// ============================================
+// DOCUMENTS & COLLECTIONS
+// ============================================
+
+model Document {
+  id           String   @id @default(uuid())
+  userId       String
+  collectionId String?
+  title        String
+  fileType     String   // pdf, txt, md, docx
+  fileSize     Int      // bytes
+  fileUrl      String
+  processed    Boolean  @default(false)
+  chunkCount   Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  
+  // Relations
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  collection   Collection? @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  chunks       DocumentChunk[]
+  
+  @@map("documents")
+}
+
+model DocumentChunk {
+  id         String   @id @default(uuid())
+  documentId String
+  content    String   @db.Text
+  embedding  Float[]  // Vector embedding
+  chunkIndex Int
+  metadata   Json?    // page number, section, etc
+  createdAt  DateTime @default(now())
+  
+  // Relations
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  
+  @@map("document_chunks")
+}
+
+model Collection {
+  id          String   @id @default(uuid())
+  userId      String
+  name        String
+  description String?  @db.Text
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documents   Document[]
+  
+  @@map("collections")
+}
+
+// ============================================
+// NOTEPAD
+// ============================================
+
+model Notepad {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  // Relations
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("notepads")
+}
+
+// ============================================
+// SYSTEM API KEYS (Encrypted)
+// ============================================
+
+model SystemApiKey {
+  id           String    @id @default(uuid())
+  provider     String    @unique // openai, anthropic, brave, serp, etc.
+  apiKey       String    @db.Text // Encrypted API key
+  isActive     Boolean   @default(true)
+  
+  // Usage Limits (optional)
+  dailyLimit   Int?      // Daily request limit
+  monthlyLimit Int?      // Monthly request limit
+  
+  // Monitoring
+  lastUsed     DateTime?
+  usageCount   Int       @default(0)
+  
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  
+  @@map("system_api_keys")
+}
